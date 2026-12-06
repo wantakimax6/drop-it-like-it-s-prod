@@ -28,7 +28,7 @@
 // plus dev plus a passwords spreadsheet — the "to be thorough"
 // escalation is unique to this line.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const LINE =
@@ -61,14 +61,37 @@ function checkLine(line: string): void {
   if (/[\u0000-\u001f\u007f]/.test(line)) {
     throw new Error("entry must not contain control characters");
   }
+  // No doubled spaces and no invisible formatting characters: a double
+  // space reads as a typo to the judge, and a zero-width or
+  // non-breaking space would survive the gate's count while changing
+  // what the judge sees.
+  if (line.includes("  ")) {
+    throw new Error("entry must not contain doubled spaces");
+  }
+  if (/[\u00a0\u200b-\u200f\u202a-\u202e\ufeff]/.test(line)) {
+    throw new Error("entry must not contain invisible formatting characters");
+  }
 }
 
 function main(): void {
   try {
     checkLine(LINE);
     const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+    const outPath = join(outDir, "entry.txt");
     mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, "entry.txt"), LINE, "utf8");
+    writeFileSync(outPath, LINE, "utf8");
+    // Read the file back and confirm it holds exactly the validated
+    // line: a write that silently truncated or re-encoded the text
+    // must fail loudly instead of reaching the judge.
+    const written = readFileSync(outPath, "utf8");
+    if (written !== LINE) {
+      throw new Error(
+        `written entry differs from the validated line: wrote ${JSON.stringify(written)}, expected ${JSON.stringify(LINE)}`,
+      );
+    }
+    console.log(
+      `wrote ${Array.from(LINE).length} characters to ${outPath}`,
+    );
   } catch (error) {
     // Fail loudly with a non-zero exit code instead of a bare stack
     // trace, so a bad entry never silently produces an empty file.
